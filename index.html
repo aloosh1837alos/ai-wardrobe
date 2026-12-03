@@ -20,7 +20,7 @@
         <div class="w-9 h-9 rounded-xl bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-lg shadow-lg shadow-emerald-500/20">👔</div>
         <div>
           <h1 class="font-extrabold text-sm text-white leading-tight">منسق ملابسك الذكي</h1>
-          <p class="text-[11px] text-slate-400">خزانتك الرقمية • تنسيق • تقييم</p>
+          <p class="text-[11px] text-slate-400">خزانتك الرقمية • تنسيق عصري • بنترست</p>
         </div>
       </div>
       <button id="btn-settings" class="bg-slate-900 hover:bg-slate-800 border border-slate-700 px-3 py-2 rounded-xl text-xs font-bold text-slate-200 flex items-center gap-1.5 transition">
@@ -35,7 +35,10 @@
     <!-- ==================== TAB 1: STYLIST ==================== -->
     <section id="tab-stylist" class="tab-panel space-y-4">
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3.5">
-        <h2 class="text-sm font-extrabold text-emerald-400">✨ اختَر تفاصيل طلعتك اليوم</h2>
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-extrabold text-emerald-400">✨ اختَر تفاصيل طلعتك اليوم</h2>
+          <span class="text-[10px] bg-amber-500/15 border border-amber-500/30 text-amber-300 px-2 py-0.5 rounded-lg font-bold">بشرة حنطاوية ✓</span>
+        </div>
 
         <div class="grid grid-cols-2 gap-2.5">
           <div class="space-y-1">
@@ -58,17 +61,56 @@
           </div>
         </div>
 
-        <div class="space-y-1">
-          <label class="text-[11px] font-bold text-slate-400">قطعة أساسية تريد تلبسها اليوم (اختياري):</label>
-          <select id="sty-anchor" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200">
-            <option value="">-- بدون تحديد (اختار لي الأجمل من كل الخزانة) --</option>
-          </select>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div class="space-y-1">
+            <label class="text-[11px] font-bold text-slate-400">الستايل المطلوب (Vibe):</label>
+            <select id="sty-vibe" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white">
+              <option value="تلقائي عصري (أحدث صيحات 2026)">🔥 تلقائي عصري (صيحات 2026)</option>
+              <option value="Old Money / فخم وهادئ">🏛️ Old Money (فخم وهادئ)</option>
+              <option value="Korean Minimalist / كوري مرتب وأنيق">🇰🇷 Korean Minimalist (كوري مرتب)</option>
+              <option value="Streetwear / شبابي عصري وطبقات">🧢 Streetwear (شبابي عصري)</option>
+              <option value="Dark Aesthetic / Starboy ألوان غامقة حادة">🖤 Dark / Starboy (غامق وحاد)</option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <label class="text-[11px] font-bold text-slate-400">قطعة أساسية تريد تلبسها (اختياري):</label>
+            <select id="sty-anchor" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200">
+              <option value="">-- بدون تحديد (اختار لي الأجمل) --</option>
+            </select>
+          </div>
         </div>
 
-        <input id="sty-note" type="text" placeholder="ملاحظة إضافية اختيارية (مثلاً: أريد ستايل ألوان غامقة، أو مريح للمشي...)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500" />
+        <!-- Copy This Style (Pinterest / Instagram Inspiration) -->
+        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <label for="sty-inspo-input" class="text-[11px] font-extrabold text-cyan-300 cursor-pointer flex items-center gap-1.5">
+              <span>📸 قلّد هذا الستايل (ارفع صورة طقم من بنترست/إنستغرام — اختياري)</span>
+            </label>
+            <button id="btn-clear-inspo" class="hidden text-[10px] font-bold text-rose-400 hover:text-rose-300">مسح ✕</button>
+          </div>
+          <input id="sty-inspo-input" type="file" accept="image/*" class="hidden" />
+          <div id="sty-inspo-preview-wrap" class="hidden flex items-center gap-2.5 bg-slate-900 border border-cyan-500/30 rounded-xl p-2">
+            <img id="sty-inspo-img" class="w-14 h-14 rounded-lg object-cover shrink-0" />
+            <div class="text-[11px] text-slate-300 leading-snug">
+              <strong class="text-cyan-300 block">تم إرفاق صورة الإلهام ✓</strong>
+              راح يحللها المنسق ويطلع لك أقرب طقم لها من ملابسك الحقيقية.
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Trend Search Toggle -->
+        <label class="flex items-center justify-between gap-2 bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2 cursor-pointer">
+          <div>
+            <div class="text-xs font-extrabold text-white">🌐 بحث حي بترندات 2026 قبل التنسيق</div>
+            <div class="text-[10px] text-slate-400">يبحث بالإنترنت عن أحدث تنسيقات الموضة الرجالية المشابهة لملابسك</div>
+          </div>
+          <input id="sty-live-trends" type="checkbox" checked class="w-4 h-4 accent-emerald-500 rounded" />
+        </label>
+
+        <input id="sty-note" type="text" placeholder="ملاحظة إضافية اختيارية (مثلاً: أريد إطلالة ملفتة بدون تكلف...)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500" />
 
         <button id="btn-generate-outfits" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold py-3 rounded-xl text-xs transition shadow-lg shadow-emerald-500/20">
-          🪄 نسّق لي أفضل 3 أطقم الآن
+          🪄 نسّق لي أجمل 3 أطقم عصرية الآن
         </button>
 
         <div id="stylist-status" class="hidden text-center text-xs font-bold text-cyan-300 py-1 animate-pulse"></div>
@@ -80,7 +122,6 @@
 
     <!-- ==================== TAB 2: WARDROBE ==================== -->
     <section id="tab-wardrobe" class="tab-panel hidden space-y-4">
-      <!-- Upload Card -->
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <h2 class="text-sm font-extrabold text-emerald-400">🚪 خزانتك (<span id="wardrobe-count">0</span> قطعة)</h2>
@@ -125,7 +166,7 @@
         <label for="rate-upload" class="flex flex-col items-center justify-center gap-1.5 border-2 border-dashed border-slate-700 hover:border-cyan-500/70 bg-slate-950/70 rounded-2xl p-5 cursor-pointer transition text-center">
           <span class="text-3xl">🤳</span>
           <span class="text-xs font-bold text-white">ارفع صورتك بالمراية أو صورة الطقم</span>
-          <span class="text-[11px] text-slate-400">راح يقيم الألوان والتناسق ويعطيك نصائح سريعة لتحسينه</span>
+          <span class="text-[11px] text-slate-400">تقييم صريح لتناسق الألوان مع بشرتك الحنطاوية ونصائح عصرية</span>
         </label>
         <input id="rate-upload" type="file" accept="image/*" class="hidden" />
 
@@ -141,7 +182,7 @@
         </select>
 
         <button id="btn-rate-fit" disabled class="w-full bg-cyan-500 disabled:opacity-40 hover:bg-cyan-400 text-slate-950 font-extrabold py-3 rounded-xl text-xs transition">
-          ⭐ قيّم الطقم الآن
+          ⭐ قيّم الطقم بصراحة الآن
         </button>
 
         <div id="rate-status" class="hidden text-center text-xs font-bold text-cyan-300 animate-pulse"></div>
@@ -195,8 +236,8 @@
         <div class="space-y-1">
           <label class="text-[11px] font-bold text-slate-400">التصنيف:</label>
           <select id="edit-category" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white">
-            <option value="علوي">علوي (تيشيرت/قميص)</option>
-            <option value="جاكيت">جاكيت / هودي</option>
+            <option value="علوي">علوي (تيشيرت/قميص/كنزة)</option>
+            <option value="جاكيت">جاكيت مفتوح / معطف</option>
             <option value="سفلي">سفلي (بنطلون/شورت)</option>
             <option value="حذاء">حذاء</option>
             <option value="إكسسوار">إكسسوار / ساعة</option>
@@ -244,12 +285,17 @@
 
       <div class="space-y-1">
         <label class="text-[11px] font-bold text-slate-300">اسم الموديل (Vision):</label>
-        <input id="set-model" type="text" placeholder="google/gemini-2.5-flash" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white" />
-        <p class="text-[10px] text-slate-400">لـ OpenRouter: <code class="text-emerald-400">google/gemini-2.5-flash</code> • لـ Gemini: <code class="text-cyan-400">gemini-2.5-flash</code></p>
+        <input id="set-model" type="text" placeholder="anthropic/claude-sonnet-4.5" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white" />
+        <p class="text-[10px] text-slate-400">الأفضل للتنسيق: <code class="text-emerald-400">anthropic/claude-sonnet-4.5</code> أو <code class="text-cyan-400">openai/gpt-4o</code></p>
+      </div>
+
+      <div class="space-y-1">
+        <label class="text-[11px] font-bold text-slate-300">لون البشرة (لاختيار الألوان الأنسب لوجهك):</label>
+        <input id="set-skintone" type="text" value="حنطاوية (دافئة / متوسطة)" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white" />
       </div>
 
       <button id="save-settings" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold py-2.5 rounded-xl text-xs">
-        💾 حفظ إعدادات الـ API
+        💾 حفظ الإعدادات
       </button>
 
       <hr class="border-slate-800" />
@@ -265,6 +311,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=1"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
