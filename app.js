@@ -52,9 +52,14 @@ async function dbDelete(store, key) {
 const SETTINGS_KEY = 'wardrobe_ai_settings_v1';
 let settings = (() => {
   try {
-    return { apiKey: '', model: 'anthropic/claude-sonnet-4.5', ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
+    return {
+      apiKey: '',
+      model: 'anthropic/claude-sonnet-4.5',
+      skinTone: 'حنطاوية (دافئة / متوسطة)',
+      ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')
+    };
   } catch {
-    return { apiKey: '', model: 'anthropic/claude-sonnet-4.5' };
+    return { apiKey: '', model: 'anthropic/claude-sonnet-4.5', skinTone: 'حنطاوية (دافئة / متوسطة)' };
   }
 })();
 
@@ -62,6 +67,7 @@ let wardrobe = [];
 let favorites = [];
 let currentFilter = 'الكل';
 let rateImageDataUrl = '';
+let inspoImageDataUrl = '';
 let lastGeneratedOutfits = [];
 
 function esc(str) {
@@ -72,6 +78,14 @@ function esc(str) {
 
 function uid() {
   return 'w_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+}
+
+function skinToneRulesPrompt() {
+  const tone = (settings.skinTone || 'حنطاوية (دافئة / متوسطة)').trim();
+  return `معلومة المستخدم الثابتة — لون البشرة: ${tone}.
+قواعد الألوان للبشرة الحنطاوية (مهمة جداً للقطع العلوية القريبة من الوجه):
+- الألوان التي تنوّر الوجه وتبرز البشرة الحنطاوية: الأبيض والأوف وايت، الأسود، الكحلي، الرمادي الفحمي، الزيتوني (Olive)، البني الغامق، العنابي (Burgundy)، الأزرق السماوي، الأخضر الزمردي.
+- تجنّب أو حذّر من الألوان الباهتة القريبة جداً من لون البشرة (مثل البيج المصفر الباهت أو الرمادي الفاتح الباهت) وألوان النيون الفاقعة قرب الوجه.`;
 }
 
 // ===== IMAGE HELPERS & VISUAL COLLAGE BUILDER =====
@@ -104,7 +118,6 @@ function compressImageFile(file, maxSide = 720, quality = 0.78) {
   });
 }
 
-// Builds numbered 4x4 visual sheets (up to 16 items per image) so Vision AI sees exact colors, fabrics & cuts
 async function buildWardrobeCollages(items) {
   const PER_SHEET = 16;
   const TILE = 260;
@@ -132,19 +145,16 @@ async function buildWardrobeCollages(items) {
 
       try {
         const img = await loadImg(item.image);
-        // Center-crop square fit
         const side = Math.min(img.width, img.height);
         const sx = (img.width - side) / 2;
         const sy = (img.height - side) / 2;
         ctx.drawImage(img, sx, sy, side, side, x + 4, y + 4, TILE - 8, TILE - 8);
       } catch {}
 
-      // Subtle border
       ctx.strokeStyle = '#334155';
       ctx.lineWidth = 2;
       ctx.strokeRect(x + 4, y + 4, TILE - 8, TILE - 8);
 
-      // High-contrast number badge (#1, #2, ...)
       ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
       ctx.fillRect(x + 8, y + 8, 66, 36);
       ctx.fillStyle = '#34d399';
@@ -159,8 +169,8 @@ async function buildWardrobeCollages(items) {
   return sheets;
 }
 
-// ===== DUAL API CALL (OPENROUTER & DIRECT GEMINI) =====
-async function callAI({ system, text, images = [], jsonMode = false }) {
+// ===== DUAL API CALL WITH LIVE WEB SEARCH (:online / Google Search) & AUTO-FALLBACK =====
+async function callAI({ system, text, images = [], jsonMode = false, useSearch = false }) {
   const apiKey = (settings.apiKey || '').trim();
   if (!apiKey) {
     openSettings();
@@ -180,44 +190,67 @@ async function callAI({ system, text, images = [], jsonMode = false }) {
       if (m) parts.push({ inlineData: { mimeType: m[1], data: m[2] } });
     });
 
-    const payload = {
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: 'user', parts }]
-    };
-    if (jsonMode) payload.generationConfig = { responseMimeType: 'application/json' };
+    const runGemini = async withSearch => {
+      const payload = {
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts }]
+      };
+      if (withSearch) {
+        payload.tools = [{ google_search: {} }];
+      } else if (jsonMode) {
+        payload.generationConfig = { responseMimeType: 'application/json' };
+      }
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data?.error?.message || 'خطأ من Gemini API');
-    return data?.candidates?.[0]?.content?.parts?.map(p => p.text).join('').trim() || '';
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error?.message || 'خطأ من Gemini API');
+      return data?.candidates?.[0]?.content?.parts?.map(p => p.text).join('').trim() || '';
+    };
+
+    try {
+      return await runGemini(useSearch);
+    } catch (err) {
+      if (useSearch) return await runGemini(false);
+      throw err;
+    }
   }
 
   // 2) OpenRouter API
   const content = [{ type: 'text', text }];
   images.forEach(dataUrl => content.push({ type: 'image_url', image_url: { url: dataUrl } }));
 
-  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      model: rawModel,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content }
-      ]
-    })
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data?.error?.message || 'خطأ من OpenRouter');
-  return data?.choices?.[0]?.message?.content?.trim() || '';
+  const runOpenRouter = async withSearch => {
+    const modelId = withSearch && !rawModel.endsWith(':online') ? `${rawModel}:online` : rawModel;
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: modelId,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content }
+        ]
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error?.message || 'خطأ من OpenRouter');
+    return data?.choices?.[0]?.message?.content?.trim() || '';
+  };
+
+  try {
+    return await runOpenRouter(useSearch);
+  } catch (err) {
+    if (useSearch) return await runOpenRouter(false);
+    throw err;
+  }
 }
 
 function parseJSONSafe(raw) {
@@ -228,6 +261,16 @@ function parseJSONSafe(raw) {
     try { return JSON.parse(match[0]); } catch {}
   }
   throw new Error('تعذر قراءة رد الذكاء الاصطناعي، حاول مرة ثانية.');
+}
+
+// ===== PINTEREST INSTANT INSPIRATION HELPER =====
+function openPinterestSearch(query) {
+  const q = encodeURIComponent(query || 'men modern aesthetic outfit 2026');
+  window.open(`https://www.pinterest.com/search/pins/?q=${q}`, '_blank', 'noopener,noreferrer');
+}
+
+function buildItemPinterestQuery(item) {
+  return `${item.name} ${item.color} men outfit aesthetic 2026`;
 }
 
 // ===== NAVIGATION TABS =====
@@ -247,11 +290,29 @@ function switchTab(name) {
   });
 }
 
+// ===== COPY-THIS-STYLE INSPIRATION UPLOAD =====
+document.getElementById('sty-inspo-input').onchange = async e => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  inspoImageDataUrl = await compressImageFile(file, 850, 0.8);
+  document.getElementById('sty-inspo-img').src = inspoImageDataUrl;
+  document.getElementById('sty-inspo-preview-wrap').classList.remove('hidden');
+  document.getElementById('btn-clear-inspo').classList.remove('hidden');
+};
+
+document.getElementById('btn-clear-inspo').onclick = () => {
+  inspoImageDataUrl = '';
+  document.getElementById('sty-inspo-input').value = '';
+  document.getElementById('sty-inspo-preview-wrap').classList.add('hidden');
+  document.getElementById('btn-clear-inspo').classList.add('hidden');
+};
+
 // ===== SETTINGS MODAL & BACKUP =====
 const settingsModal = document.getElementById('settings-modal');
 function openSettings() {
   document.getElementById('set-apikey').value = settings.apiKey || '';
   document.getElementById('set-model').value = settings.model || 'anthropic/claude-sonnet-4.5';
+  document.getElementById('set-skintone').value = settings.skinTone || 'حنطاوية (دافئة / متوسطة)';
   settingsModal.classList.remove('hidden');
   settingsModal.classList.add('flex');
 }
@@ -264,6 +325,7 @@ document.getElementById('close-settings').onclick = closeSettings;
 document.getElementById('save-settings').onclick = () => {
   settings.apiKey = document.getElementById('set-apikey').value.trim();
   settings.model = document.getElementById('set-model').value.trim() || 'anthropic/claude-sonnet-4.5';
+  settings.skinTone = document.getElementById('set-skintone').value.trim() || 'حنطاوية (دافئة / متوسطة)';
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   closeSettings();
 };
@@ -318,7 +380,8 @@ document.getElementById('wardrobe-upload').onchange = async e => {
       const raw = await callAI({
         system: `أنت خبير أزياء رجالية. حلل صورة قطعة الملابس المرفقة وأعد JSON فقط بهذا الشكل الدقيق بدون أي نص إضافي:
 {
-  "name": "اسم قصير وواضح بالعربية (مثلاً: تيشيرت أبيض أوفرسايز، كنزة سوداء برقبة عالية، بنطلون جينز أسود، حذاء رياضي أبيض)",
+  "name": "اسم قصير وواضح بالعربية (مثلاً: تيشيرت أبيض أوفرسايز، كنزة سوداء برقبة عالية، بنطلون جينز أسود)",
+  "enQuery": "Short English name for Pinterest search (e.g. grey turtleneck sweater men)",
   "category": "واحدة فقط من: علوي | جاكيت | سفلي | حذاء | إكسسوار",
   "color": "اللون الأساسي بالعربية (مثلاً: أسود، كحلي، بيج، أبيض)",
   "style": "كاجوال | سمارت كاجوال | رسمي | رياضي",
@@ -338,6 +401,7 @@ document.getElementById('wardrobe-upload').onchange = async e => {
         id: uid(),
         image: dataUrl,
         name: info.name || 'قطعة ملابس',
+        enQuery: info.enQuery || '',
         category: validCats.includes(info.category) ? info.category : 'علوي',
         color: info.color || 'غير محدد',
         style: info.style || 'كاجوال',
@@ -403,11 +467,12 @@ function renderWardrobe() {
           <div class="text-xs font-extrabold text-white line-clamp-1">${esc(item.name)}</div>
           <div class="text-[10px] text-slate-400 mt-0.5">${esc(item.color)} • ${esc(item.style)} • ${esc(item.season)}</div>
         </div>
-        <div class="flex gap-1.5">
+        <div class="flex gap-1">
           <button data-laundry="${item.id}" class="flex-1 ${item.inLaundry ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-300'} hover:opacity-90 py-1 rounded-lg text-[10px] font-bold">
             ${item.inLaundry ? '✅ متوفر' : '🧺 غسيل'}
           </button>
-          <button data-edit="${item.id}" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded-lg text-[10px] font-bold">✏️</button>
+          <button data-pin="${item.id}" title="إلهام بنترست لهذه القطعة" class="bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 px-2 py-1 rounded-lg text-[10px] font-bold">📌</button>
+          <button data-edit="${item.id}" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-2 py-1 rounded-lg text-[10px] font-bold">✏️</button>
         </div>
       </div>
     </div>
@@ -421,6 +486,15 @@ function renderWardrobe() {
       await dbPut('items', item);
       renderWardrobe();
       populateAnchorSelect();
+    };
+  });
+
+  grid.querySelectorAll('[data-pin]').forEach(btn => {
+    btn.onclick = () => {
+      const item = wardrobe.find(x => x.id === btn.dataset.pin);
+      if (!item) return;
+      const q = item.enQuery ? `${item.enQuery} outfit aesthetic 2026` : buildItemPinterestQuery(item);
+      openPinterestSearch(q);
     };
   });
 
@@ -476,12 +550,12 @@ function populateAnchorSelect() {
   const sel = document.getElementById('sty-anchor');
   const prev = sel.value;
   const available = wardrobe.filter(x => !x.inLaundry);
-  sel.innerHTML = '<option value="">-- بدون تحديد (اختار لي الأجمل من كل الخزانة) --</option>' +
+  sel.innerHTML = '<option value="">-- بدون تحديد (اختار لي الأجمل) --</option>' +
     available.map(x => `<option value="${x.id}">[${esc(x.category)}] ${esc(x.name)} (${esc(x.color)})</option>`).join('');
   if (available.some(x => x.id === prev)) sel.value = prev;
 }
 
-// ===== STRICT OUTFIT SANITIZER (NEVER ALLOW 2 TOPS / 2 SWEATERS / 2 PANTS / 2 SHOES) =====
+// ===== STRICT OUTFIT SANITIZER =====
 function isPulloverTop(item) {
   const txt = `${item.name || ''} ${item.details || ''}`.toLowerCase();
   const isOpenOuter = /(جاكيت|معطف|كوت|بليزر|كارديغان|سحاب|مفتوح|jacket|coat|blazer|cardigan|zip)/i.test(txt);
@@ -542,7 +616,7 @@ function sanitizeOutfitItemIds(ids, anchorId = '') {
   return kept;
 }
 
-// ===== AI VISUAL OUTFIT GENERATOR (TOP 3 OUTFITS WITH REAL IMAGE COLLAGE) =====
+// ===== AI MODERN VISUAL STYLIST (LIVE TRENDS + COPY-STYLE + PINTEREST QUERIES) =====
 document.getElementById('btn-generate-outfits').onclick = async () => {
   const available = wardrobe.filter(x => !x.inLaundry);
   if (available.length < 2) {
@@ -553,13 +627,17 @@ document.getElementById('btn-generate-outfits').onclick = async () => {
 
   const occasion = document.getElementById('sty-occasion').value;
   const weather = document.getElementById('sty-weather').value;
+  const vibe = document.getElementById('sty-vibe').value;
   const anchorId = document.getElementById('sty-anchor').value;
   const note = document.getElementById('sty-note').value.trim();
+  const useSearch = document.getElementById('sty-live-trends').checked;
 
   const statusEl = document.getElementById('stylist-status');
   const resultsEl = document.getElementById('outfits-results');
   statusEl.classList.remove('hidden');
-  statusEl.textContent = '👁️ جاري تجميع صور خزانتك وإرسالها للمنسق البصري لاختيار الأجمل...';
+  statusEl.textContent = useSearch
+    ? '🌐 جاري البحث عن أحدث ترندات 2026 وفحص صور خزانتك...'
+    : '👁️ جاري فحص صور خزانتك وتنسيق أجمل 3 أطقم عصرية...';
   resultsEl.innerHTML = '';
 
   const numToId = {};
@@ -574,40 +652,56 @@ document.getElementById('btn-generate-outfits').onclick = async () => {
 
   try {
     const collageSheets = await buildWardrobeCollages(available);
+    const imagesToSend = inspoImageDataUrl ? [inspoImageDataUrl, ...collageSheets] : collageSheets;
+
+    const inspoInstruction = inspoImageDataUrl
+      ? `\nملاحظة هامة جداً حول الصور المرفقة:
+- الصورة الأولى هي "صورة الإلهام المستهدفة" من بنترست/إنستغرام التي أعجبت المستخدم.
+- الصور التي تليها هي لوحات خزانة المستخدم المرقّمة (#1، #2، #3...).
+- مهمتك الأساسية: تقليد روح وألوان وتناسق صورة الإلهام بأقرب وأجمل شكل ممكن باستخدام قطع المستخدم الحقيقية فقط!`
+      : '';
 
     const raw = await callAI({
-      system: `أنت منسق أزياء رجالية عالمي (High-End Menswear Stylist) تتمتع بذوق بصري راقٍ جداً.
-مرفق لك لوحة مصوّرة مرقّمة (#1، #2، #3...) تحتوي على صور ملابس المستخدم الحقيقية، ومعها قائمة تفصيلية لكل رقم.
-انظر جيداً إلى الصور الفعلية لتقييم درجات الألوان الحقيقية، التباين (Contrast)، خامة القماش (صوف، جينز، قطن، جلد)، وتناسق القصّات، ثم اختر أجمل 3 أطقم مختلفة ومرتبة من الأجمل إلى الأقل.
+      system: `أنت منسق أزياء رجالية عصري لعام 2026 (Modern Menswear Creative Director) متخصص في ستايلات Pinterest وInstagram الراقية (Old Money, Korean Minimalist, Clean Streetwear, Dark Aesthetic).
 
-أعد JSON فقط بهذا الشكل الدقيق:
+${skinToneRulesPrompt()}${inspoInstruction}
+
+قواعد الموضة الحديثة الإلزامية (لا تعطِ تنسيقات أو نصائح قديمة أبداً):
+1. اعتمد على أسرار التنسيق الحديثة: قاعدة الساندويتش بالألوان (Color Sandwiching)، تباين الخامات (صوف مع جينز أو قماش)، وتناسق القصّات والنسب (Proportions).
+2. ممنوع منعاً باتاً النصائح القديمة والمستهلكة مثل "أدخل طرف الكنزة لإبراز الحزام" أو النصائح الإنشائية المملة! بدلاً منها، أعطِ لمسات عصرية حقيقية (مثل: إظهار طرف تيشيرت أبيض بسيط أسفل الكنزة أو عند الرقبة، ترك الجاكيت مفتوحاً، اختيار ساعة معدنية/جلدية، أو نوع ولون الحذاء المثالي الذي يكمل هذا الطقم).
+3. كن صريحاً تماماً بالتقييم (لا تجامل وتعطي كل طقم 9/10). إذا كان الطقم بسيطاً جداً أعطه تقييمه الحقيقي (مثلاً 7.5 أو 8) واذكر في "elevation" لمسة واحدة صغيرة تحوّله إلى 9.5/10.
+4. قواعد منطقية صارمة:
+   - في كل طقم: قطعة علوية واحدة فقط (كنزة واحدة أو تيشيرت واحد أو هودي واحد أو قميص واحد). ممنوع جمع كنزتين أو تيشيرتين أو كنزة مع هودي أبداً!
+   - جاكيت واحد مفتوح بحد أقصى (فقط إن وجد فعلاً بالقائمة)، وبنطلون واحد فقط، وحذاء واحد فقط (إن وجد).
+   - في "reason" تحدث فقط عن القطع الموجودة فعلياً في "itemIds" ولا تدّعِ وجود حذاء أو جاكيت غير موجود فيها.
+5. لكل طقم، اكتب "pinterestQuery": عبارة بحث إنكليزية احترافية قصيرة (5-8 كلمات) تناسب قطع هذا الطقم بالضبط حتى يرى المستخدم صوراً حقيقية له على Pinterest (مثال: "grey turtleneck dark blue jeans men aesthetic 2026").
+
+أعد JSON فقط بهذا الشكل الدقيق بدون أي نص خارجه:
 {
   "outfits": [
     {
-      "title": "عنوان أنيق للطقم بالعربية",
-      "score": 9.6,
+      "title": "عنوان عصري جذاب للطقم بالعربية",
+      "score": 8.8,
       "itemNumbers": [1, 4],
       "itemIds": ["id1", "id4"],
-      "reason": "شرح بصري ذكي ليش درجات الألوان والخامات بالصور المختارة تليق مع بعضها بشكل جذاب",
-      "tip": "نصيحة ستايل عملية لطريقة اللبس (مثل إدخال جزء من القميص، ثني الأكمام، أو نوع الحذاء الأنسب لو لم يوجد حذاء بالقائمة)"
+      "reason": "شرح بصري ذكي لتناسق الألوان والخامات مع البشرة الحنطاوية",
+      "tip": "لمسة ستايل عصرية 2026 لطريقة اللبس والتنسيق",
+      "elevation": "إضافة صغيرة (ساعة/حذاء/تيشيرت داخلي) ترفع الطقم لـ 10/10",
+      "pinterestQuery": "english pinterest search query 2026"
     }
   ]
-}
-
-قواعد صارمة جداً (ممنوع كسرها أبداً):
-1. في كل طقم: اختر قطعة علوية واحدة فقط (كنزة واحدة أو تيشيرت واحد أو هودي واحد أو قميص واحد). يمنع منعاً باتاً جمع كنزتين أو تيشيرتين أو كنزة مع هودي في نفس الطقم!
-2. لا تضف جاكيت/معطف إلا إذا كان مفتوحاً من الأمام وموجوداً فعلاً في الصور، وبحد أقصى جاكيت واحد.
-3. اختر بنطلون/شورت واحد فقط (سفلي)، وحذاء واحد فقط (إن وجد في الصور).
-4. في خانة "reason" تحدث فقط عن القطع المختارة فعلياً داخل هذا الطقم ولا تدّعِ وجود قطعة (مثل حذاء أو جاكيت) غير موجودة في itemIds!
-5. اجعل الـ 3 أطقم متنوعة فعلاً وتعكس أعلى ذوق بصري ممكن من الصور المرفقة.`,
+}`,
       text: `المناسبة: ${occasion}
 الجو: ${weather}
-${anchorNum ? `قطعة إلزامية يجب أن تكون في كل طقم: #${anchorNum} (id: ${anchorId})` : ''}
+الستايل المطلوب (Vibe): ${vibe}
+${anchorNum ? `قطعة إلزامية في كل طقم: #${anchorNum} (id: ${anchorId})` : ''}
 ${note ? `ملاحظة المستخدم: ${note}` : ''}
+${useSearch ? 'استعن بأحدث صيحات تنسيق الملابس الرجالية 2026 قبل اختيار الأطقم.' : ''}
 
-دليل أرقام الصور المرفقة:\n${legend}`,
-      images: collageSheets,
-      jsonMode: true
+دليل أرقام صور خزانة المستخدم:\n${legend}`,
+      images: imagesToSend,
+      jsonMode: true,
+      useSearch
     });
 
     const data = parseJSONSafe(raw);
@@ -637,6 +731,7 @@ ${note ? `ملاحظة المستخدم: ${note}` : ''}
 function renderOutfitCard(o, idx, isFav) {
   const items = (o.itemIds || []).map(id => wardrobe.find(x => x.id === id)).filter(Boolean);
   const rankBadge = idx === 0 && !isFav ? '🥇 الخيار الأجمل' : (idx === 1 && !isFav ? '🥈 خيار ممتاز' : (idx === 2 && !isFav ? '🥉 خيار بديل' : '⭐ طقم محفوظ'));
+  const pinQuery = o.pinterestQuery || items.map(it => it.enQuery || it.name).join(' ') + ' men outfit 2026';
 
   return `
     <article class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
@@ -661,12 +756,16 @@ function renderOutfitCard(o, idx, isFav) {
 
       <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-1.5 text-xs leading-relaxed">
         <p class="text-slate-200"><strong class="text-emerald-400">ليش يليق؟</strong> ${esc(o.reason)}</p>
-        ${o.tip ? `<p class="text-cyan-300"><strong>💡 نصيحة:</strong> ${esc(o.tip)}</p>` : ''}
+        ${o.tip ? `<p class="text-cyan-300"><strong>🔥 لمسة 2026:</strong> ${esc(o.tip)}</p>` : ''}
+        ${o.elevation ? `<p class="text-amber-300"><strong>⚡ كيف ترفعه لـ 10/10؟</strong> ${esc(o.elevation)}</p>` : ''}
       </div>
 
-      <div class="flex justify-end">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <button data-pin-query="${esc(pinQuery)}" class="bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 px-3 py-1.5 rounded-xl text-[11px] font-extrabold">
+          📌 شوفها على بنترست
+        </button>
         ${isFav
-          ? `<button data-remove-fav="${o.id}" class="bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 px-3 py-1.5 rounded-xl text-[11px] font-bold">🗑️ إزالة من المفضلة</button>`
+          ? `<button data-remove-fav="${o.id}" class="bg-slate-800 hover:bg-slate-700 text-rose-300 px-3 py-1.5 rounded-xl text-[11px] font-bold">🗑️ إزالة</button>`
           : `<button data-save-fav="${idx}" class="bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 px-3 py-1.5 rounded-xl text-[11px] font-extrabold">⭐ حفظ بالمفضلة</button>`
         }
       </div>
@@ -675,6 +774,10 @@ function renderOutfitCard(o, idx, isFav) {
 }
 
 function bindOutfitActions(container) {
+  container.querySelectorAll('[data-pin-query]').forEach(btn => {
+    btn.onclick = () => openPinterestSearch(btn.dataset.pinQuery);
+  });
+
   container.querySelectorAll('[data-save-fav]').forEach(btn => {
     btn.onclick = async () => {
       const o = lastGeneratedOutfits[Number(btn.dataset.saveFav)];
@@ -683,7 +786,7 @@ function bindOutfitActions(container) {
       await dbPut('favorites', fav);
       favorites.unshift(fav);
       renderFavorites();
-      btn.textContent = '✅ تم الحفظ بالمفضلة';
+      btn.textContent = '✅ تم الحفظ';
       btn.disabled = true;
     };
   });
@@ -709,7 +812,7 @@ function renderFavorites() {
   bindOutfitActions(list);
 }
 
-// ===== WARDROBE GAP ANALYSIS (WHAT'S MISSING?) =====
+// ===== WARDROBE GAP ANALYSIS (WITH SKIN TONE & 2026 TRENDS) =====
 document.getElementById('btn-gap-analysis').onclick = async () => {
   if (wardrobe.length < 3) {
     alert('أضف 3 قطع على الأقل في خزانتك أولاً حتى يقدر يحلل النواقص بدقة.');
@@ -717,13 +820,15 @@ document.getElementById('btn-gap-analysis').onclick = async () => {
   }
   const box = document.getElementById('gap-result');
   box.classList.remove('hidden');
-  box.innerHTML = '<div class="text-xs font-bold text-amber-300 animate-pulse">🛒 جاري فحص صور خزانتك واقتراح أهم القطع الناقصة...</div>';
+  box.innerHTML = '<div class="text-xs font-bold text-amber-300 animate-pulse">🛒 جاري فحص صور خزانتك واقتراح أهم القطع الناقصة لبشرتك الحنطاوية...</div>';
 
   const summary = wardrobe.map((x, i) => `#${i + 1} ${x.category}: ${x.name} (${x.color}، ${x.style}، ${x.season})`).join('\n');
   try {
     const collageSheets = await buildWardrobeCollages(wardrobe);
     const reply = await callAI({
-      system: 'أنت خبير أزياء رجالية. انظر لصور ملابس المستخدم وقائمتها واقترح عليه بالضبط 4 قطع أساسية ناقصة في خزانته (مع اللون والخامة المقترحة) لو اشتراها راح تفتح له أكبر عدد من التنسيقات الجديدة مع ملابسه الحالية. اكتب الرد بنقاط عربية واضحة ومختصرة.',
+      system: `أنت خبير أزياء رجالية عصرية 2026.
+${skinToneRulesPrompt()}
+انظر لصور ملابس المستخدم وقائمتها واقترح عليه بالضبط 4 قطع أساسية عصرية ناقصة في خزانته (بألوان تليق بالبشرة الحنطاوية) لو اشتراها راح ترفع مستوى أطقم خزانته بشكل ضخم وتفتح له تنسيقات حديثة. اكتب الرد بنقاط عربية واضحة ومختصرة.`,
       text: `هذه ملابسي الحالية:\n${summary}`,
       images: collageSheets,
       jsonMode: false
@@ -740,7 +845,7 @@ document.getElementById('btn-gap-analysis').onclick = async () => {
   }
 };
 
-// ===== RATE MY FIT (MIRROR PHOTO) =====
+// ===== RATE MY FIT (HONEST + SKIN TONE AWARE) =====
 document.getElementById('rate-upload').onchange = async e => {
   const file = e.target.files?.[0];
   if (!file) return;
@@ -758,19 +863,21 @@ document.getElementById('btn-rate-fit').onclick = async () => {
   const resEl = document.getElementById('rate-result');
 
   statusEl.classList.remove('hidden');
-  statusEl.textContent = '🪞 جاري فحص تناسق الألوان والقصة وتقييم الطقم...';
+  statusEl.textContent = '🪞 جاري فحص تناسق الألوان مع بشرتك الحنطاوية وتقييم الطقم بصراحة...';
   resEl.classList.add('hidden');
 
   try {
     const raw = await callAI({
-      system: `أنت خبير أزياء رجالية صريح ومشجع. قيّم طقم الملابس في الصورة بالنسبة للمناسبة المحددة وأعد JSON فقط:
+      system: `أنت خبير أزياء رجالية عصري (2026) صريح جداً ولا تجامل.
+${skinToneRulesPrompt()}
+قيّم طقم الملابس في الصورة بالنسبة للمناسبة المحددة وتناسقه مع البشرة الحنطاوية، وتجنّب النصائح القديمة. أعد JSON فقط:
 {
-  "score": 8.5,
-  "verdict": "حكم سريع بجملة واحدة",
+  "score": 8.0,
+  "verdict": "حكم صريح ومختصر بجملة واحدة",
   "pros": ["نقطة قوة 1", "نقطة قوة 2"],
-  "improvements": ["اقتراح تحسين عملي 1", "اقتراح تحسين عملي 2"]
+  "improvements": ["تعديل عصري عملي 1", "تعديل عصري عملي 2"]
 }`,
-      text: `قيّم هذا اللبس لمناسبة: ${occasion}`,
+      text: `قيّم هذا اللبس بصراحة لمناسبة: ${occasion}`,
       images: [rateImageDataUrl],
       jsonMode: true
     });
@@ -780,7 +887,7 @@ document.getElementById('btn-rate-fit').onclick = async () => {
     resEl.innerHTML = `
       <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
         <div>
-          <div class="text-[11px] text-slate-400 font-bold">التقييم النهائي</div>
+          <div class="text-[11px] text-slate-400 font-bold">التقييم الصريح</div>
           <div class="text-sm font-extrabold text-white mt-0.5">${esc(d.verdict)}</div>
         </div>
         <div class="bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 font-black text-lg px-3.5 py-1.5 rounded-2xl shrink-0">
@@ -792,7 +899,7 @@ document.getElementById('btn-rate-fit').onclick = async () => {
         <ul class="list-disc pr-5 space-y-1 text-slate-200">${(d.pros || []).map(p => `<li>${esc(p)}</li>`).join('')}</ul>
       </div>
       <div class="space-y-1.5 text-xs">
-        <div class="font-extrabold text-amber-400">💡 كيف تخليه أجمل؟</div>
+        <div class="font-extrabold text-amber-400">⚡ كيف تخليه أجمل وأكثر عصرية؟</div>
         <ul class="list-disc pr-5 space-y-1 text-slate-200">${(d.improvements || []).map(p => `<li>${esc(p)}</li>`).join('')}</ul>
       </div>
     `;
