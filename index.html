@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Wardrobe AI Pro — منسق ملابسك الذكي</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen pb-24">
+
+  <!-- Header -->
+  <header class="sticky top-0 z-30 bg-slate-950/90 backdrop-blur border-b border-slate-800 px-4 py-3">
+    <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-lg shadow-lg shadow-emerald-500/20">👔</div>
+        <div>
+          <h1 class="font-extrabold text-sm text-white leading-tight">منسق ملابسك الذكي</h1>
+          <p class="text-[11px] text-slate-400">خزانتك الرقمية • تنسيق • تقييم</p>
+        </div>
+      </div>
+      <button id="btn-settings" class="bg-slate-900 hover:bg-slate-800 border border-slate-700 px-3 py-2 rounded-xl text-xs font-bold text-slate-200 flex items-center gap-1.5 transition">
+        <span>⚙️</span><span>الإعدادات</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="max-w-3xl mx-auto px-3.5 pt-4">
+
+    <!-- ==================== TAB 1: STYLIST ==================== -->
+    <section id="tab-stylist" class="tab-panel space-y-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3.5">
+        <h2 class="text-sm font-extrabold text-emerald-400">✨ اختَر تفاصيل طلعتك اليوم</h2>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="space-y-1">
+            <label class="text-[11px] font-bold text-slate-400">المناسبة:</label>
+            <select id="sty-occasion" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white">
+              <option value="جامعة / دوام يومي">🎓 جامعة / دوام يومي</option>
+              <option value="طلعة كاجوال مع أصدقاء / كافيه">☕ طلعة كاجوال / كافيه</option>
+              <option value="سمارت كاجوال / موعد مرتب">✨ سمارت كاجوال / موعد</option>
+              <option value="مناسبة رسمية / سهرة">🎩 مناسبة رسمية / سهرة</option>
+              <option value="رياضي / جيم / مشي">🏃 رياضي / مريح</option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <label class="text-[11px] font-bold text-slate-400">حالة الجو:</label>
+            <select id="sty-weather" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white">
+              <option value="معتدل">🌤️ معتدل</option>
+              <option value="حار / صيفي">☀️ حار / صيفي</option>
+              <option value="بارد / شتوي">❄️ بارد / شتوي</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-400">قطعة أساسية تريد تلبسها اليوم (اختياري):</label>
+          <select id="sty-anchor" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200">
+            <option value="">-- بدون تحديد (اختار لي الأجمل من كل الخزانة) --</option>
+          </select>
+        </div>
+
+        <input id="sty-note" type="text" placeholder="ملاحظة إضافية اختيارية (مثلاً: أريد ستايل ألوان غامقة، أو مريح للمشي...)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500" />
+
+        <button id="btn-generate-outfits" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold py-3 rounded-xl text-xs transition shadow-lg shadow-emerald-500/20">
+          🪄 نسّق لي أفضل 3 أطقم الآن
+        </button>
+
+        <div id="stylist-status" class="hidden text-center text-xs font-bold text-cyan-300 py-1 animate-pulse"></div>
+      </div>
+
+      <!-- Results -->
+      <div id="outfits-results" class="space-y-4"></div>
+    </section>
+
+    <!-- ==================== TAB 2: WARDROBE ==================== -->
+    <section id="tab-wardrobe" class="tab-panel hidden space-y-4">
+      <!-- Upload Card -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-extrabold text-emerald-400">🚪 خزانتك (<span id="wardrobe-count">0</span> قطعة)</h2>
+          <button id="btn-gap-analysis" class="bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 px-3 py-1.5 rounded-xl text-[11px] font-extrabold transition">
+            🛒 شنو ناقص خزانتي؟
+          </button>
+        </div>
+
+        <label for="wardrobe-upload" class="flex flex-col items-center justify-center gap-1 border-2 border-dashed border-slate-700 hover:border-emerald-500/70 bg-slate-950/70 rounded-2xl p-4 cursor-pointer transition text-center">
+          <span class="text-2xl">📸</span>
+          <span class="text-xs font-bold text-white">أضف صور ملابسك (قطعة أو عدة قطع معاً)</span>
+          <span class="text-[11px] text-slate-400">الذكاء الاصطناعي يتعرف على النوع واللون والستايل تلقائياً</span>
+        </label>
+        <input id="wardrobe-upload" type="file" multiple accept="image/*" class="hidden" />
+
+        <div id="upload-status" class="hidden bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold text-cyan-300"></div>
+      </div>
+
+      <!-- Gap Analysis Result -->
+      <div id="gap-result" class="hidden bg-slate-900 border border-amber-500/30 rounded-2xl p-4 space-y-2"></div>
+
+      <!-- Category Filter -->
+      <div id="category-filters" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+        <button data-cat="الكل" class="cat-btn bg-emerald-500 text-slate-950 px-3 py-1.5 rounded-xl text-xs font-extrabold shrink-0">الكل</button>
+        <button data-cat="علوي" class="cat-btn bg-slate-900 border border-slate-800 text-slate-300 px-3 py-1.5 rounded-xl text-xs font-bold shrink-0">👕 تيشيرت / قميص</button>
+        <button data-cat="جاكيت" class="cat-btn bg-slate-900 border border-slate-800 text-slate-300 px-3 py-1.5 rounded-xl text-xs font-bold shrink-0">🧥 جاكيت / هودي</button>
+        <button data-cat="سفلي" class="cat-btn bg-slate-900 border border-slate-800 text-slate-300 px-3 py-1.5 rounded-xl text-xs font-bold shrink-0">👖 بنطلون / شورت</button>
+        <button data-cat="حذاء" class="cat-btn bg-slate-900 border border-slate-800 text-slate-300 px-3 py-1.5 rounded-xl text-xs font-bold shrink-0">👟 حذاء</button>
+        <button data-cat="إكسسوار" class="cat-btn bg-slate-900 border border-slate-800 text-slate-300 px-3 py-1.5 rounded-xl text-xs font-bold shrink-0">⌚ ساعة / إكسسوار</button>
+        <button data-cat="غسيل" class="cat-btn bg-slate-900 border border-slate-800 text-rose-300 px-3 py-1.5 rounded-xl text-xs font-bold shrink-0">🧺 في الغسيل</button>
+      </div>
+
+      <!-- Wardrobe Grid -->
+      <div id="wardrobe-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+    </section>
+
+    <!-- ==================== TAB 3: RATE MY FIT ==================== -->
+    <section id="tab-rate" class="tab-panel hidden space-y-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3.5">
+        <h2 class="text-sm font-extrabold text-cyan-400">🪞 قيّم لبسي الآن قبل الطلعة</h2>
+
+        <label for="rate-upload" class="flex flex-col items-center justify-center gap-1.5 border-2 border-dashed border-slate-700 hover:border-cyan-500/70 bg-slate-950/70 rounded-2xl p-5 cursor-pointer transition text-center">
+          <span class="text-3xl">🤳</span>
+          <span class="text-xs font-bold text-white">ارفع صورتك بالمراية أو صورة الطقم</span>
+          <span class="text-[11px] text-slate-400">راح يقيم الألوان والتناسق ويعطيك نصائح سريعة لتحسينه</span>
+        </label>
+        <input id="rate-upload" type="file" accept="image/*" class="hidden" />
+
+        <div id="rate-preview-wrap" class="hidden flex justify-center bg-black rounded-2xl overflow-hidden max-h-80">
+          <img id="rate-preview-img" class="max-h-80 object-contain" />
+        </div>
+
+        <select id="rate-occasion" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white">
+          <option value="جامعة / دوام يومي">المناسبة: جامعة / دوام يومي</option>
+          <option value="طلعة كاجوال / كافيه">المناسبة: طلعة كاجوال / كافيه</option>
+          <option value="سمارت كاجوال / موعد">المناسبة: سمارت كاجوال / موعد</option>
+          <option value="مناسبة رسمية / سهرة">المناسبة: مناسبة رسمية / سهرة</option>
+        </select>
+
+        <button id="btn-rate-fit" disabled class="w-full bg-cyan-500 disabled:opacity-40 hover:bg-cyan-400 text-slate-950 font-extrabold py-3 rounded-xl text-xs transition">
+          ⭐ قيّم الطقم الآن
+        </button>
+
+        <div id="rate-status" class="hidden text-center text-xs font-bold text-cyan-300 animate-pulse"></div>
+      </div>
+
+      <div id="rate-result" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3"></div>
+    </section>
+
+    <!-- ==================== TAB 4: SAVED FAVORITES ==================== -->
+    <section id="tab-favorites" class="tab-panel hidden space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-extrabold text-amber-400">⭐ أطقمي المفضلة</h2>
+        <span id="fav-count" class="text-xs text-slate-400">0 طقم</span>
+      </div>
+      <div id="favorites-list" class="space-y-4"></div>
+    </section>
+
+  </main>
+
+  <!-- Bottom Navigation Bar -->
+  <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 px-2 py-2">
+    <div class="max-w-3xl mx-auto grid grid-cols-4 gap-1">
+      <button data-tab="stylist" class="nav-btn text-emerald-400 bg-emerald-500/10 rounded-xl py-1.5 flex flex-col items-center gap-0.5 text-[11px] font-extrabold">
+        <span class="text-base">👔</span><span>تنسيق</span>
+      </button>
+      <button data-tab="wardrobe" class="nav-btn text-slate-400 rounded-xl py-1.5 flex flex-col items-center gap-0.5 text-[11px] font-bold">
+        <span class="text-base">🚪</span><span>خزانتي</span>
+      </button>
+      <button data-tab="rate" class="nav-btn text-slate-400 rounded-xl py-1.5 flex flex-col items-center gap-0.5 text-[11px] font-bold">
+        <span class="text-base">🪞</span><span>قيّم لبسي</span>
+      </button>
+      <button data-tab="favorites" class="nav-btn text-slate-400 rounded-xl py-1.5 flex flex-col items-center gap-0.5 text-[11px] font-bold">
+        <span class="text-base">⭐</span><span>المفضلة</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Edit Item Modal -->
+  <div id="edit-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-4 space-y-3 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="font-extrabold text-sm text-white">✏️ تعديل تفاصيل القطعة</h3>
+        <button id="close-edit" class="text-slate-400 hover:text-white text-2xl leading-none">&times;</button>
+      </div>
+      <input id="edit-id" type="hidden" />
+      <div class="space-y-1">
+        <label class="text-[11px] font-bold text-slate-400">اسم القطعة:</label>
+        <input id="edit-name" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-400">التصنيف:</label>
+          <select id="edit-category" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white">
+            <option value="علوي">علوي (تيشيرت/قميص)</option>
+            <option value="جاكيت">جاكيت / هودي</option>
+            <option value="سفلي">سفلي (بنطلون/شورت)</option>
+            <option value="حذاء">حذاء</option>
+            <option value="إكسسوار">إكسسوار / ساعة</option>
+          </select>
+        </div>
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-400">اللون:</label>
+          <input id="edit-color" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white" />
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-400">الستايل:</label>
+          <input id="edit-style" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white" />
+        </div>
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-400">الموسم:</label>
+          <select id="edit-season" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white">
+            <option value="كل الفصول">كل الفصول</option>
+            <option value="صيفي">صيفي</option>
+            <option value="شتوي">شتوي</option>
+            <option value="ربيعي/خريفي">ربيعي/خريفي</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex gap-2 pt-1">
+        <button id="save-edit" class="flex-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold py-2.5 rounded-xl text-xs">💾 حفظ التعديل</button>
+        <button id="delete-item-btn" class="bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 font-bold px-4 py-2.5 rounded-xl text-xs">🗑️ حذف</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-4 space-y-3.5 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h2 class="font-extrabold text-sm text-white">⚙️ الإعدادات والنسخ الاحتياطي</h2>
+        <button id="close-settings" class="text-slate-400 hover:text-white text-2xl leading-none">&times;</button>
+      </div>
+
+      <div class="space-y-1">
+        <label class="text-[11px] font-bold text-slate-300">مفتاح API (يدعم OpenRouter أو Gemini تلقائياً):</label>
+        <input id="set-apikey" type="password" placeholder="sk-or-... أو AIza..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white" />
+      </div>
+
+      <div class="space-y-1">
+        <label class="text-[11px] font-bold text-slate-300">اسم الموديل (Vision):</label>
+        <input id="set-model" type="text" placeholder="google/gemini-2.5-flash" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white" />
+        <p class="text-[10px] text-slate-400">لـ OpenRouter: <code class="text-emerald-400">google/gemini-2.5-flash</code> • لـ Gemini: <code class="text-cyan-400">gemini-2.5-flash</code></p>
+      </div>
+
+      <button id="save-settings" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold py-2.5 rounded-xl text-xs">
+        💾 حفظ إعدادات الـ API
+      </button>
+
+      <hr class="border-slate-800" />
+
+      <div class="space-y-2">
+        <p class="text-[11px] font-bold text-slate-300">النسخة الاحتياطية لخزانتك (لنقلها بين أجهزتك):</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-export-backup" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 py-2 rounded-xl text-xs font-bold text-cyan-300">📤 تصدير خزانتي</button>
+          <label for="import-backup-input" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 py-2 rounded-xl text-xs font-bold text-emerald-300 text-center cursor-pointer">📥 استيراد خزانة</label>
+          <input id="import-backup-input" type="file" accept=".json,application/json" class="hidden" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=1"></script>
+</body>
+</html>
