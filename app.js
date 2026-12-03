@@ -52,9 +52,9 @@ async function dbDelete(store, key) {
 const SETTINGS_KEY = 'wardrobe_ai_settings_v1';
 let settings = (() => {
   try {
-    return { apiKey: '', model: 'google/gemini-2.5-flash', ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
+    return { apiKey: '', model: 'anthropic/claude-sonnet-4.5', ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
   } catch {
-    return { apiKey: '', model: 'google/gemini-2.5-flash' };
+    return { apiKey: '', model: 'anthropic/claude-sonnet-4.5' };
   }
 })();
 
@@ -74,7 +74,16 @@ function uid() {
   return 'w_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
 }
 
-// ===== IMAGE COMPRESSION =====
+// ===== IMAGE HELPERS & VISUAL COLLAGE BUILDER =====
+function loadImg(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
 function compressImageFile(file, maxSide = 720, quality = 0.78) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
@@ -95,6 +104,61 @@ function compressImageFile(file, maxSide = 720, quality = 0.78) {
   });
 }
 
+// Builds numbered 4x4 visual sheets (up to 16 items per image) so Vision AI sees exact colors, fabrics & cuts
+async function buildWardrobeCollages(items) {
+  const PER_SHEET = 16;
+  const TILE = 260;
+  const sheets = [];
+
+  for (let start = 0; start < items.length; start += PER_SHEET) {
+    const batch = items.slice(start, start + PER_SHEET);
+    const cols = Math.min(4, batch.length);
+    const rows = Math.ceil(batch.length / cols);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = cols * TILE;
+    canvas.height = rows * TILE;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    for (let i = 0; i < batch.length; i++) {
+      const item = batch[i];
+      const num = start + i + 1;
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = col * TILE;
+      const y = row * TILE;
+
+      try {
+        const img = await loadImg(item.image);
+        // Center-crop square fit
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+        ctx.drawImage(img, sx, sy, side, side, x + 4, y + 4, TILE - 8, TILE - 8);
+      } catch {}
+
+      // Subtle border
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 4, y + 4, TILE - 8, TILE - 8);
+
+      // High-contrast number badge (#1, #2, ...)
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+      ctx.fillRect(x + 8, y + 8, 66, 36);
+      ctx.fillStyle = '#34d399';
+      ctx.font = 'bold 24px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`#${num}`, x + 41, y + 27);
+    }
+
+    sheets.push(canvas.toDataURL('image/jpeg', 0.8));
+  }
+  return sheets;
+}
+
 // ===== DUAL API CALL (OPENROUTER & DIRECT GEMINI) =====
 async function callAI({ system, text, images = [], jsonMode = false }) {
   const apiKey = (settings.apiKey || '').trim();
@@ -103,7 +167,7 @@ async function callAI({ system, text, images = [], jsonMode = false }) {
     throw new Error('يرجى إدخال مفتاح API من الإعدادات أولاً.');
   }
 
-  const rawModel = (settings.model || 'google/gemini-2.5-flash').trim();
+  const rawModel = (settings.model || 'anthropic/claude-sonnet-4.5').trim();
 
   // 1) Direct Gemini API
   if (!apiKey.startsWith('sk-or-')) {
@@ -187,7 +251,7 @@ function switchTab(name) {
 const settingsModal = document.getElementById('settings-modal');
 function openSettings() {
   document.getElementById('set-apikey').value = settings.apiKey || '';
-  document.getElementById('set-model').value = settings.model || 'google/gemini-2.5-flash';
+  document.getElementById('set-model').value = settings.model || 'anthropic/claude-sonnet-4.5';
   settingsModal.classList.remove('hidden');
   settingsModal.classList.add('flex');
 }
@@ -199,7 +263,7 @@ document.getElementById('btn-settings').onclick = openSettings;
 document.getElementById('close-settings').onclick = closeSettings;
 document.getElementById('save-settings').onclick = () => {
   settings.apiKey = document.getElementById('set-apikey').value.trim();
-  settings.model = document.getElementById('set-model').value.trim() || 'google/gemini-2.5-flash';
+  settings.model = document.getElementById('set-model').value.trim() || 'anthropic/claude-sonnet-4.5';
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   closeSettings();
 };
@@ -425,9 +489,22 @@ function isPulloverTop(item) {
   return item.category === 'علوي' || /(كنزة|كنزه|بلوفر|سويتر|هودي|تيشيرت|قميص|بولو|رقبة عالية|ياقة عالية|sweater|hoodie|turtleneck|shirt|tee)/i.test(txt);
 }
 
+function resolveIdsFromOutfit(o, numToId) {
+  const rawList = [];
+  if (Array.isArray(o.itemIds)) rawList.push(...o.itemIds);
+  if (Array.isArray(o.itemNumbers)) rawList.push(...o.itemNumbers);
+
+  return rawList.map(val => {
+    const s = String(val).trim();
+    if (wardrobe.some(x => x.id === s)) return s;
+    const numMatch = s.match(/\d+/);
+    if (numMatch && numToId[Number(numMatch[0])]) return numToId[Number(numMatch[0])];
+    return null;
+  }).filter(Boolean);
+}
+
 function sanitizeOutfitItemIds(ids, anchorId = '') {
   const uniqueIds = [...new Set(ids || [])];
-  // Put anchor first so it is never dropped
   if (anchorId && uniqueIds.includes(anchorId)) {
     uniqueIds.sort((a, b) => (a === anchorId ? -1 : b === anchorId ? 1 : 0));
   }
@@ -451,22 +528,21 @@ function sanitizeOutfitItemIds(ids, anchorId = '') {
       hasShoe = true;
       kept.push(id);
     } else if (isPulloverTop(item)) {
-      if (hasTop) continue; // Strictly max 1 top/sweater/hoodie!
+      if (hasTop) continue;
       hasTop = true;
       kept.push(id);
     } else if (item.category === 'جاكيت') {
-      if (hasOuter) continue; // Strictly max 1 open jacket/coat
+      if (hasOuter) continue;
       hasOuter = true;
       kept.push(id);
     } else {
-      // إكسسوار
       kept.push(id);
     }
   }
   return kept;
 }
 
-// ===== AI OUTFIT GENERATOR (TOP 3 OUTFITS) =====
+// ===== AI VISUAL OUTFIT GENERATOR (TOP 3 OUTFITS WITH REAL IMAGE COLLAGE) =====
 document.getElementById('btn-generate-outfits').onclick = async () => {
   const available = wardrobe.filter(x => !x.inLaundry);
   if (available.length < 2) {
@@ -483,53 +559,63 @@ document.getElementById('btn-generate-outfits').onclick = async () => {
   const statusEl = document.getElementById('stylist-status');
   const resultsEl = document.getElementById('outfits-results');
   statusEl.classList.remove('hidden');
-  statusEl.textContent = '🪄 جاري تحليل الألوان والقصّات لاختيار أجمل 3 أطقم لك...';
+  statusEl.textContent = '👁️ جاري تجميع صور خزانتك وإرسالها للمنسق البصري لاختيار الأجمل...';
   resultsEl.innerHTML = '';
 
-  const inventoryText = available.map(x => ({
-    id: x.id,
-    name: x.name,
-    category: isPulloverTop(x) ? 'علوي (قطعة واحدة فقط بالطقم)' : x.category,
-    color: x.color,
-    style: x.style,
-    season: x.season,
-    details: x.details
-  }));
+  const numToId = {};
+  const legend = available.map((x, idx) => {
+    const num = idx + 1;
+    numToId[num] = x.id;
+    const catLabel = isPulloverTop(x) ? 'علوي (قطعة واحدة فقط بالطقم)' : x.category;
+    return `#${num} [id: ${x.id}] — ${x.name} | التصنيف: ${catLabel} | اللون: ${x.color} | الستايل: ${x.style} | الموسم: ${x.season}`;
+  }).join('\n');
+
+  const anchorNum = anchorId ? available.findIndex(x => x.id === anchorId) + 1 : 0;
 
   try {
+    const collageSheets = await buildWardrobeCollages(available);
+
     const raw = await callAI({
-      system: `أنت منسق أزياء رجالية محترف (Personal Stylist).
-مهمتك: اختيار أفضل 3 تنسيقات (أطقم) واقعية ومختلفة من قائمة الملابس المتوفرة لدى المستخدم فقط.
+      system: `أنت منسق أزياء رجالية عالمي (High-End Menswear Stylist) تتمتع بذوق بصري راقٍ جداً.
+مرفق لك لوحة مصوّرة مرقّمة (#1، #2، #3...) تحتوي على صور ملابس المستخدم الحقيقية، ومعها قائمة تفصيلية لكل رقم.
+انظر جيداً إلى الصور الفعلية لتقييم درجات الألوان الحقيقية، التباين (Contrast)، خامة القماش (صوف، جينز، قطن، جلد)، وتناسق القصّات، ثم اختر أجمل 3 أطقم مختلفة ومرتبة من الأجمل إلى الأقل.
+
 أعد JSON فقط بهذا الشكل الدقيق:
 {
   "outfits": [
     {
-      "title": "عنوان جذاب للطقم بالعربية",
-      "score": 9.5,
-      "itemIds": ["id1", "id2"],
-      "reason": "شرح مختصر ومفيد ليش هذه القطع المختارة فقط تليق مع بعضها",
-      "tip": "نصيحة سريعة لطريقة اللبس"
+      "title": "عنوان أنيق للطقم بالعربية",
+      "score": 9.6,
+      "itemNumbers": [1, 4],
+      "itemIds": ["id1", "id4"],
+      "reason": "شرح بصري ذكي ليش درجات الألوان والخامات بالصور المختارة تليق مع بعضها بشكل جذاب",
+      "tip": "نصيحة ستايل عملية لطريقة اللبس (مثل إدخال جزء من القميص، ثني الأكمام، أو نوع الحذاء الأنسب لو لم يوجد حذاء بالقائمة)"
     }
   ]
 }
 
-قواعد منطقية صارمة جداً (ممنوع كسرها أبداً):
-1. في كل طقم: اختر قطعة علوية واحدة فقط (تيشيرت واحد أو كنزة واحدة أو هودي واحد أو قميص واحد). يمنع منعاً باتاً وضع كنزتين أو تيشيرتين أو كنزة مع هودي في نفس الطقم!
-2. لا تضف طبقة خارجية (جاكيت/معطف/بليزر) إلا إذا كانت قطعة مفتوحة من الأمام وموجودة فعلاً في القائمة، وبحد أقصى جاكيت واحد.
-3. اختر بنطلون/شورت واحد فقط (سفلي)، وحذاء واحد فقط (إن وجد في القائمة).
-4. في خانة "reason" (ليش يليق؟) تحدث فقط عن القطع الموجودة داخل "itemIds" لهذا الطقم ولا تذكر أبداً حذاءً أو جاكيتاً أو قطعة غير موجودة في "itemIds"!
-5. استخدم فقط الـ id الموجودة في القائمة المعطاة، ورتب الأطقم من الأجمل إلى الأقل.`,
+قواعد صارمة جداً (ممنوع كسرها أبداً):
+1. في كل طقم: اختر قطعة علوية واحدة فقط (كنزة واحدة أو تيشيرت واحد أو هودي واحد أو قميص واحد). يمنع منعاً باتاً جمع كنزتين أو تيشيرتين أو كنزة مع هودي في نفس الطقم!
+2. لا تضف جاكيت/معطف إلا إذا كان مفتوحاً من الأمام وموجوداً فعلاً في الصور، وبحد أقصى جاكيت واحد.
+3. اختر بنطلون/شورت واحد فقط (سفلي)، وحذاء واحد فقط (إن وجد في الصور).
+4. في خانة "reason" تحدث فقط عن القطع المختارة فعلياً داخل هذا الطقم ولا تدّعِ وجود قطعة (مثل حذاء أو جاكيت) غير موجودة في itemIds!
+5. اجعل الـ 3 أطقم متنوعة فعلاً وتعكس أعلى ذوق بصري ممكن من الصور المرفقة.`,
       text: `المناسبة: ${occasion}
 الجو: ${weather}
-${anchorId ? `قطعة إلزامية يجب أن تكون في كل طقم: ${anchorId}` : ''}
+${anchorNum ? `قطعة إلزامية يجب أن تكون في كل طقم: #${anchorNum} (id: ${anchorId})` : ''}
 ${note ? `ملاحظة المستخدم: ${note}` : ''}
-قائمة الملابس المتوفرة:\n${JSON.stringify(inventoryText)}`,
+
+دليل أرقام الصور المرفقة:\n${legend}`,
+      images: collageSheets,
       jsonMode: true
     });
 
     const data = parseJSONSafe(raw);
     const outfits = (Array.isArray(data.outfits) ? data.outfits : [])
-      .map(o => ({ ...o, itemIds: sanitizeOutfitItemIds(o.itemIds, anchorId) }))
+      .map(o => {
+        const resolved = resolveIdsFromOutfit(o, numToId);
+        return { ...o, itemIds: sanitizeOutfitItemIds(resolved, anchorId) };
+      })
       .filter(o => o.itemIds.length >= 2);
 
     lastGeneratedOutfits = outfits;
@@ -631,13 +717,15 @@ document.getElementById('btn-gap-analysis').onclick = async () => {
   }
   const box = document.getElementById('gap-result');
   box.classList.remove('hidden');
-  box.innerHTML = '<div class="text-xs font-bold text-amber-300 animate-pulse">🛒 جاري فحص خزانتك واقتراح أهم القطع الناقصة...</div>';
+  box.innerHTML = '<div class="text-xs font-bold text-amber-300 animate-pulse">🛒 جاري فحص صور خزانتك واقتراح أهم القطع الناقصة...</div>';
 
-  const summary = wardrobe.map(x => `${x.category}: ${x.name} (${x.color}، ${x.style}، ${x.season})`).join('\n');
+  const summary = wardrobe.map((x, i) => `#${i + 1} ${x.category}: ${x.name} (${x.color}، ${x.style}، ${x.season})`).join('\n');
   try {
+    const collageSheets = await buildWardrobeCollages(wardrobe);
     const reply = await callAI({
-      system: 'أنت خبير أزياء رجالية. حلل قائمة ملابس المستخدم واقترح عليه بالضبط 4 قطع أساسية ناقصة في خزانته (مع اللون المقترح) لو اشتراها راح تفتح له أكبر عدد من التنسيقات الجديدة مع ملابسه الحالية. اكتب الرد بنقاط عربية واضحة ومختصرة.',
+      system: 'أنت خبير أزياء رجالية. انظر لصور ملابس المستخدم وقائمتها واقترح عليه بالضبط 4 قطع أساسية ناقصة في خزانته (مع اللون والخامة المقترحة) لو اشتراها راح تفتح له أكبر عدد من التنسيقات الجديدة مع ملابسه الحالية. اكتب الرد بنقاط عربية واضحة ومختصرة.',
       text: `هذه ملابسي الحالية:\n${summary}`,
+      images: collageSheets,
       jsonMode: false
     });
     box.innerHTML = `
