@@ -254,13 +254,16 @@ document.getElementById('wardrobe-upload').onchange = async e => {
       const raw = await callAI({
         system: `أنت خبير أزياء رجالية. حلل صورة قطعة الملابس المرفقة وأعد JSON فقط بهذا الشكل الدقيق بدون أي نص إضافي:
 {
-  "name": "اسم قصير وواضح بالعربية (مثلاً: تيشيرت أبيض أوفرسايز، بنطلون جينز أسود، حذاء رياضي أبيض)",
+  "name": "اسم قصير وواضح بالعربية (مثلاً: تيشيرت أبيض أوفرسايز، كنزة سوداء برقبة عالية، بنطلون جينز أسود، حذاء رياضي أبيض)",
   "category": "واحدة فقط من: علوي | جاكيت | سفلي | حذاء | إكسسوار",
   "color": "اللون الأساسي بالعربية (مثلاً: أسود، كحلي، بيج، أبيض)",
   "style": "كاجوال | سمارت كاجوال | رسمي | رياضي",
   "season": "صيفي | شتوي | ربيعي/خريفي | كل الفصول",
   "details": "وصف قصير جداً للقصة والخامة"
-}`,
+}
+قواعد التصنيف المهمة:
+- أي تيشيرت أو قميص أو بولو أو كنزة مغلقة أو بلوفر أو سويتر أو هودي مغلق بدون سحاب أمامي يُصنّف: "علوي".
+- تصنيف "جاكيت" مخصص فقط للقطع المفتوحة من الأمام التي تُلبس فوق قطعة أخرى (جاكيت، معطف، بليزر، هودي بسحاب أمامي، كارديغان مفتوح).`,
         text: 'حلل قطعة الملابس في هذه الصورة وأعد JSON فقط.',
         images: [dataUrl],
         jsonMode: true
@@ -414,6 +417,55 @@ function populateAnchorSelect() {
   if (available.some(x => x.id === prev)) sel.value = prev;
 }
 
+// ===== STRICT OUTFIT SANITIZER (NEVER ALLOW 2 TOPS / 2 SWEATERS / 2 PANTS / 2 SHOES) =====
+function isPulloverTop(item) {
+  const txt = `${item.name || ''} ${item.details || ''}`.toLowerCase();
+  const isOpenOuter = /(جاكيت|معطف|كوت|بليزر|كارديغان|سحاب|مفتوح|jacket|coat|blazer|cardigan|zip)/i.test(txt);
+  if (isOpenOuter) return false;
+  return item.category === 'علوي' || /(كنزة|كنزه|بلوفر|سويتر|هودي|تيشيرت|قميص|بولو|رقبة عالية|ياقة عالية|sweater|hoodie|turtleneck|shirt|tee)/i.test(txt);
+}
+
+function sanitizeOutfitItemIds(ids, anchorId = '') {
+  const uniqueIds = [...new Set(ids || [])];
+  // Put anchor first so it is never dropped
+  if (anchorId && uniqueIds.includes(anchorId)) {
+    uniqueIds.sort((a, b) => (a === anchorId ? -1 : b === anchorId ? 1 : 0));
+  }
+
+  const kept = [];
+  let hasTop = false;
+  let hasOuter = false;
+  let hasBottom = false;
+  let hasShoe = false;
+
+  for (const id of uniqueIds) {
+    const item = wardrobe.find(x => x.id === id && !x.inLaundry);
+    if (!item) continue;
+
+    if (item.category === 'سفلي') {
+      if (hasBottom) continue;
+      hasBottom = true;
+      kept.push(id);
+    } else if (item.category === 'حذاء') {
+      if (hasShoe) continue;
+      hasShoe = true;
+      kept.push(id);
+    } else if (isPulloverTop(item)) {
+      if (hasTop) continue; // Strictly max 1 top/sweater/hoodie!
+      hasTop = true;
+      kept.push(id);
+    } else if (item.category === 'جاكيت') {
+      if (hasOuter) continue; // Strictly max 1 open jacket/coat
+      hasOuter = true;
+      kept.push(id);
+    } else {
+      // إكسسوار
+      kept.push(id);
+    }
+  }
+  return kept;
+}
+
 // ===== AI OUTFIT GENERATOR (TOP 3 OUTFITS) =====
 document.getElementById('btn-generate-outfits').onclick = async () => {
   const available = wardrobe.filter(x => !x.inLaundry);
@@ -435,29 +487,38 @@ document.getElementById('btn-generate-outfits').onclick = async () => {
   resultsEl.innerHTML = '';
 
   const inventoryText = available.map(x => ({
-    id: x.id, name: x.name, category: x.category, color: x.color, style: x.style, season: x.season, details: x.details
+    id: x.id,
+    name: x.name,
+    category: isPulloverTop(x) ? 'علوي (قطعة واحدة فقط بالطقم)' : x.category,
+    color: x.color,
+    style: x.style,
+    season: x.season,
+    details: x.details
   }));
 
   try {
     const raw = await callAI({
       system: `أنت منسق أزياء رجالية محترف (Personal Stylist).
-مهمتك: اختيار أفضل 3 تنسيقات (أطقم) ممكنة من قائمة الملابس المتوفرة لدى المستخدم فقط، مع مراعاة تناسق الألوان (Color Theory)، والمناسبة، وحالة الجو.
+مهمتك: اختيار أفضل 3 تنسيقات (أطقم) واقعية ومختلفة من قائمة الملابس المتوفرة لدى المستخدم فقط.
 أعد JSON فقط بهذا الشكل الدقيق:
 {
   "outfits": [
     {
       "title": "عنوان جذاب للطقم بالعربية",
       "score": 9.5,
-      "itemIds": ["id1", "id2", "id3"],
-      "reason": "شرح مختصر ومفيد ليش هذه القطع والألوان تليق مع بعضها",
-      "tip": "نصيحة سريعة لطريقة اللبس (مثلاً: ثني الأكمام، إدخال القميص، إضافة ساعة)"
+      "itemIds": ["id1", "id2"],
+      "reason": "شرح مختصر ومفيد ليش هذه القطع المختارة فقط تليق مع بعضها",
+      "tip": "نصيحة سريعة لطريقة اللبس"
     }
   ]
 }
-قواعد صارمة:
-- استخدم فقط الـ id الموجودة في القائمة المعطاة ولا تخترع أي قطعة غير موجودة.
-- كل طقم يجب أن يجمع قطعاً متكاملة منطقياً (علوي + سفلي + حذاء/جاكيت/إكسسوار إن وجد).
-- رتب الأطقم من الأجمل إلى الأقل.`,
+
+قواعد منطقية صارمة جداً (ممنوع كسرها أبداً):
+1. في كل طقم: اختر قطعة علوية واحدة فقط (تيشيرت واحد أو كنزة واحدة أو هودي واحد أو قميص واحد). يمنع منعاً باتاً وضع كنزتين أو تيشيرتين أو كنزة مع هودي في نفس الطقم!
+2. لا تضف طبقة خارجية (جاكيت/معطف/بليزر) إلا إذا كانت قطعة مفتوحة من الأمام وموجودة فعلاً في القائمة، وبحد أقصى جاكيت واحد.
+3. اختر بنطلون/شورت واحد فقط (سفلي)، وحذاء واحد فقط (إن وجد في القائمة).
+4. في خانة "reason" (ليش يليق؟) تحدث فقط عن القطع الموجودة داخل "itemIds" لهذا الطقم ولا تذكر أبداً حذاءً أو جاكيتاً أو قطعة غير موجودة في "itemIds"!
+5. استخدم فقط الـ id الموجودة في القائمة المعطاة، ورتب الأطقم من الأجمل إلى الأقل.`,
       text: `المناسبة: ${occasion}
 الجو: ${weather}
 ${anchorId ? `قطعة إلزامية يجب أن تكون في كل طقم: ${anchorId}` : ''}
@@ -467,12 +528,15 @@ ${note ? `ملاحظة المستخدم: ${note}` : ''}
     });
 
     const data = parseJSONSafe(raw);
-    const outfits = Array.isArray(data.outfits) ? data.outfits : [];
+    const outfits = (Array.isArray(data.outfits) ? data.outfits : [])
+      .map(o => ({ ...o, itemIds: sanitizeOutfitItemIds(o.itemIds, anchorId) }))
+      .filter(o => o.itemIds.length >= 2);
+
     lastGeneratedOutfits = outfits;
     statusEl.classList.add('hidden');
 
     if (!outfits.length) {
-      resultsEl.innerHTML = '<div class="text-center text-xs text-slate-400 py-6">لم أتمكن من تكوين طقم متكامل، حاول إضافة قطع أكثر (علوي + سفلي).</div>';
+      resultsEl.innerHTML = '<div class="text-center text-xs text-slate-400 py-6">لم أتمكن من تكوين طقم متكامل، تأكد إن خزانتك تحتوي على قطعة علوية + بنطلون على الأقل.</div>';
       return;
     }
 
